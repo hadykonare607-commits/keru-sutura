@@ -1,0 +1,175 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --font-display: "Fraunces", Georgia, serif;
+  --font-sans: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, monospace;
+}
+
+@layer base {
+  html {
+    font-family: var(--font-sans);
+    scroll-behavior: smooth;
+    background-color: #faf8f5;
+    color: #1c1917;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    transition: background-color 280ms ease, color 280ms ease;
+  }
+
+  html.dark {
+    background-color: #060d1b;
+    color: #e2e8f0;
+  }
+
+  ::selection {
+    background-color: rgba(13, 110, 102, 0.22);
+    color: #0a2246;
+  }
+
+  html.dark ::selection {
+    background-color: rgba(45, 212, 191, 0.25);
+    color: #f8fafc;
+  }
+
+  h1, h2, .font-display {
+    font-family: var(--font-display);
+    text-wrap: balance;
+  }
+
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+/* Route entrance */
+@keyframes routeEnter {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-route-enter {
+  animation: routeEnter 220ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+/* Floating atmospheric & glass depth animations (compositor-only) */
+@keyframes floatGentle {
+  0%, 100% {
+    transform: translate3d(0, 0px, 0);
+  }
+  50% {
+    transform: translate3d(0, -10px, 0);
+  }
+}
+
+@keyframes floatSlow {
+  0%, 100% {
+    transform: translate3d(0, 0px, 0) scale(1);
+  }
+  50% {
+    transform: translate3d(12px, -16px, 0) scale(1.03);
+  }
+}
+
+@keyframes floatReverse {
+  0%, 100% {
+    transform: translate3d(0, 0px, 0);
+  }
+  50% {
+    transform: translate3d(-10px, 12px, 0);
+  }
+}
+
+.animate-float-gentle {
+  animation: floatGentle 6.5s ease-in-out infinite;
+}
+
+.animate-float-slow {
+  animation: floatSlow 11s ease-in-out infinite;
+}
+
+.animate-float-reverse {
+  animation: floatReverse 9s ease-in-out infinite;
+}
+
+/* Reusable glass surfaces */
+.glass-card {
+  background: rgba(255, 255, 255, 0.72);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  border: 1px solid rgba(255, 255, 255, 0.75);
+  box-shadow:
+    0 10px 30px -10px rgba(10, 34, 70, 0.08),
+    inset 0 1px 0 rgba(255, 255, 255, 0.85);
+}
+
+html.dark .glass-card {
+  background: rgba(13, 25, 48, 0.62);
+  border: 1px solid rgba(255, 255, 255, 0.11);
+  box-shadow:
+    0 16px 36px -12px rgba(2, 6, 23, 0.55),
+    inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+
+/* Dark-mode surface harmonies for secondary Back-Office modules */
+html.dark .bo-dark-scope .bg-white {
+  background-color: rgba(15, 28, 52, 0.76);
+  backdrop-filter: blur(14px);
+}
+html.dark .bo-dark-scope .bg-slate-50,
+html.dark .bo-dark-scope .bg-slate-50\/70,
+html.dark .bo-dark-scope .bg-slate-100 {
+  background-color: rgba(30, 41, 59, 0.6);
+}
+html.dark .bo-dark-scope .border-slate-200,
+html.dark .bo-dark-scope .border-slate-300,
+html.dark .bo-dark-scope .divide-slate-200 > :not(:last-child) {
+  border-color: rgba(255, 255, 255, 0.1);
+}
+html.dark .bo-dark-scope .text-slate-900,
+html.dark .bo-dark-scope .text-slate-800 {
+  color: #f1f5f9;
+}
+html.dark .bo-dark-scope .text-slate-700,
+html.dark .bo-dark-scope .text-slate-600 {
+  color: #cbd5e1;
+}
+html.dark .bo-dark-scope .text-slate-500 {
+  color: #94a3b8;
+}
+html.dark .bo-dark-scope .text-\[\#0B2C5F\] {
+  color: #93c5fd;
+}
+html.dark .bo-dark-scope input,
+html.dark .bo-dark-scope select,
+html.dark .bo-dark-scope textarea {
+  background-color: rgba(10, 20, 38, 0.75);
+  border-color: rgba(255, 255, 255, 0.14);
+  color: #f1f5f9;
+}
+
+/* High-accessibility reading mode support */
+.accessibility-large-text {
+  font-size: 112.5%;
+}
+
+.accessibility-high-contrast {
+  filter: contrast(1.06);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

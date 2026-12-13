@@ -1,0 +1,6 @@
+{
+  "name": "Association Renaître – Këru Soutura",
+  "description": "Plateforme institutionnelle, d'orientation confidentielle, d'observatoire et de gestion associative pour l'Association Renaître – Këru Soutura.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

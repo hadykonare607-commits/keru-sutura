@@ -1,0 +1,430 @@
+{
+  "entities": {
+    "UserAccount": {
+      "title": "UserAccount",
+      "description": "Back-office user profile and role-based access control record.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "email": { "type": "string", "format": "email", "maxLength": 160 },
+        "displayName": { "type": "string", "maxLength": 120 },
+        "role": {
+          "type": "string",
+          "enum": [
+            "super_admin",
+            "presidente",
+            "vice_presidente",
+            "secretaire_generale",
+            "secretaire_adjoint",
+            "tresoriere",
+            "tresoriere_adjointe",
+            "responsable_pole",
+            "membre",
+            "benevole"
+          ]
+        },
+        "poleId": { "type": "string", "maxLength": 64 },
+        "canViewConfidential": { "type": "boolean" },
+        "active": { "type": "boolean" },
+        "lastLoginAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "displayName", "role", "active", "createdAt"]
+    },
+    "ResourceArticle": {
+      "title": "ResourceArticle",
+      "description": "Public educational article, practical guide, or prevention campaign.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "maxLength": 180 },
+        "category": {
+          "type": "string",
+          "enum": [
+            "Article pédagogique",
+            "Guide pratique",
+            "Fiche d'information",
+            "Droits fondamentaux",
+            "Campagne de prévention"
+          ]
+        },
+        "summary": { "type": "string", "maxLength": 400 },
+        "content": { "type": "string", "maxLength": 8000 },
+        "author": { "type": "string", "maxLength": 120 },
+        "publishedDate": { "type": "string", "maxLength": 20 },
+        "status": { "type": "string", "enum": ["publié", "brouillon", "archivé"] },
+        "downloadLabel": { "type": "string", "maxLength": 120 },
+        "language": { "type": "string", "enum": ["fr", "wo", "en"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "category", "summary", "content", "author", "publishedDate", "status", "language", "createdAt"]
+    },
+    "DirectoryStructure": {
+      "title": "DirectoryStructure",
+      "description": "Verified support or partner structure in Senegal.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "maxLength": 160 },
+        "presentation": { "type": "string", "maxLength": 600 },
+        "domain": { "type": "string", "maxLength": 120 },
+        "type": {
+          "type": "string",
+          "enum": [
+            "Service public",
+            "Association partenaire",
+            "Structure sociale",
+            "Organisation spécialisée",
+            "Structure d'écoute",
+            "Professionnel qualifié"
+          ]
+        },
+        "city": { "type": "string", "maxLength": 80 },
+        "address": { "type": "string", "maxLength": 200 },
+        "phone": { "type": "string", "maxLength": 60 },
+        "email": { "type": "string", "maxLength": 120 },
+        "accessConditions": { "type": "string", "maxLength": 250 },
+        "isEmergency": { "type": "boolean" },
+        "isOfficialPartner": { "type": "boolean" },
+        "validated": { "type": "boolean" },
+        "lastVerifiedAt": { "type": "string", "maxLength": 20 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "presentation", "domain", "type", "city", "phone", "isEmergency", "isOfficialPartner", "validated", "lastVerifiedAt"]
+    },
+    "OrientationRequest": {
+      "title": "OrientationRequest",
+      "description": "Confidential support and orientation request minimizing personal data.",
+      "type": "object",
+      "properties": {
+        "referenceCode": { "type": "string", "maxLength": 24, "pattern": "^RN-[0-9]{4}-[A-Z0-9]{4,6}$" },
+        "pseudonym": { "type": "string", "maxLength": 80 },
+        "contactChannel": {
+          "type": "string",
+          "enum": ["Téléphone", "WhatsApp", "Email", "Point relais", "Sans contact direct"]
+        },
+        "contactValue": { "type": "string", "maxLength": 120 },
+        "aidType": {
+          "type": "string",
+          "enum": [
+            "Écoute et soutien moral",
+            "Orientation sociale",
+            "Information sur les droits",
+            "Protection et mise à l'abri",
+            "Accompagnement médical",
+            "Autre besoin"
+          ]
+        },
+        "contactPreference": {
+          "type": "string",
+          "enum": ["Matin (9h-12h)", "Après-midi (14h-18h)", "Message écrit uniquement", "Indifférent"]
+        },
+        "shortNote": { "type": "string", "maxLength": 500 },
+        "consentAccepted": { "type": "boolean" },
+        "status": {
+          "type": "string",
+          "enum": [
+            "Nouvelle demande",
+            "En cours d'examen",
+            "Contact à effectuer",
+            "Orientation proposée",
+            "Suivi administratif",
+            "Clôturée"
+          ]
+        },
+        "proposedOrientation": { "type": "string", "maxLength": 400 },
+        "assignedToName": { "type": "string", "maxLength": 100 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["referenceCode", "contactChannel", "aidType", "contactPreference", "consentAccepted", "status", "createdAt"]
+    },
+    "MobilizationSubmission": {
+      "title": "MobilizationSubmission",
+      "description": "Volunteer application or institutional partnership request.",
+      "type": "object",
+      "properties": {
+        "submissionType": { "type": "string", "enum": ["benevole", "partenaire"] },
+        "fullNameOrOrg": { "type": "string", "maxLength": 140 },
+        "email": { "type": "string", "maxLength": 140 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "skillsOrDomain": { "type": "string", "maxLength": 300 },
+        "availabilityOrProposal": { "type": "string", "maxLength": 600 },
+        "poleInterest": { "type": "string", "maxLength": 100 },
+        "status": { "type": "string", "enum": ["Nouveau", "En examen", "Validé", "Archivé"] },
+        "consentAccepted": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["submissionType", "fullNameOrOrg", "email", "skillsOrDomain", "availabilityOrProposal", "status", "consentAccepted", "createdAt"]
+    },
+    "PublicEvent": {
+      "title": "PublicEvent",
+      "description": "Public awareness event, conference, or community meeting.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "maxLength": 160 },
+        "description": { "type": "string", "maxLength": 600 },
+        "eventType": { "type": "string", "enum": ["Campagne", "Conférence", "Atelier", "Rencontre communautaire"] },
+        "date": { "type": "string", "maxLength": 20 },
+        "time": { "type": "string", "maxLength": 20 },
+        "location": { "type": "string", "maxLength": 140 },
+        "poleId": { "type": "string", "maxLength": 64 },
+        "isPublic": { "type": "boolean" },
+        "participantsCount": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "description", "eventType", "date", "time", "location", "isPublic", "createdAt"]
+    },
+    "AssociationMember": {
+      "title": "AssociationMember",
+      "description": "Registered association member or volunteer.",
+      "type": "object",
+      "properties": {
+        "fullName": { "type": "string", "maxLength": 120 },
+        "email": { "type": "string", "maxLength": 140 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "category": {
+          "type": "string",
+          "enum": ["Membre fondateur", "Membre actif", "Membre sympathisant", "Membre d'honneur", "Bénévole"]
+        },
+        "roleTitle": { "type": "string", "maxLength": 100 },
+        "poleId": { "type": "string", "maxLength": 64 },
+        "skills": { "type": "array" },
+        "status": { "type": "string", "enum": ["Actif", "En attente", "Suspendu"] },
+        "membershipPaid": { "type": "boolean" },
+        "joinedAt": { "type": "string", "maxLength": 20 },
+        "historyNote": { "type": "string", "maxLength": 500 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["fullName", "email", "category", "poleId", "status", "membershipPaid", "joinedAt"]
+    },
+    "OperationalPole": {
+      "title": "OperationalPole",
+      "description": "Operational pole under Executive Bureau supervision.",
+      "type": "object",
+      "properties": {
+        "code": { "type": "string", "maxLength": 64 },
+        "name": { "type": "string", "maxLength": 140 },
+        "description": { "type": "string", "maxLength": 500 },
+        "leadName": { "type": "string", "maxLength": 120 },
+        "missions": { "type": "array" },
+        "objectives": { "type": "array" },
+        "programSummary": { "type": "string", "maxLength": 800 },
+        "achievementsLog": { "type": "string", "maxLength": 800 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["code", "name", "description", "leadName"]
+    },
+    "AssociationProject": {
+      "title": "AssociationProject",
+      "description": "Association project or field activity.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "maxLength": 160 },
+        "objectives": { "type": "string", "maxLength": 600 },
+        "poleId": { "type": "string", "maxLength": 64 },
+        "leadName": { "type": "string", "maxLength": 120 },
+        "assignedMembersCount": { "type": "number" },
+        "startDate": { "type": "string", "maxLength": 20 },
+        "dueDate": { "type": "string", "maxLength": 20 },
+        "status": {
+          "type": "string",
+          "enum": ["À préparer", "Planifié", "En cours", "Suspendu", "Terminé", "Archivé"]
+        },
+        "progress": { "type": "number" },
+        "resourcesNeeded": { "type": "string", "maxLength": 400 },
+        "reportSummary": { "type": "string", "maxLength": 800 },
+        "evaluationResult": { "type": "string", "maxLength": 500 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "objectives", "poleId", "leadName", "startDate", "dueDate", "status", "progress"]
+    },
+    "MeetingRecord": {
+      "title": "MeetingRecord",
+      "description": "Meeting schedule, agenda, minutes (PV), and decisions.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "maxLength": 160 },
+        "meetingType": {
+          "type": "string",
+          "enum": ["Bureau exécutif", "Assemblée générale", "Réunion de pôle", "Comité de suivi"]
+        },
+        "date": { "type": "string", "maxLength": 20 },
+        "time": { "type": "string", "maxLength": 20 },
+        "location": { "type": "string", "maxLength": 140 },
+        "agenda": { "type": "string", "maxLength": 1000 },
+        "participants": { "type": "array" },
+        "minutesPV": { "type": "string", "maxLength": 3000 },
+        "decisions": { "type": "string", "maxLength": 1000 },
+        "actionItems": { "type": "string", "maxLength": 1000 },
+        "status": { "type": "string", "enum": ["Programmée", "Tenue", "Archivée"] },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "meetingType", "date", "time", "location", "agenda", "status"]
+    },
+    "PartnershipRecord": {
+      "title": "PartnershipRecord",
+      "description": "Institutional partnership tracking.",
+      "type": "object",
+      "properties": {
+        "organization": { "type": "string", "maxLength": 160 },
+        "domain": { "type": "string", "maxLength": 140 },
+        "contactName": { "type": "string", "maxLength": 120 },
+        "contactEmail": { "type": "string", "maxLength": 140 },
+        "contactPhone": { "type": "string", "maxLength": 40 },
+        "status": {
+          "type": "string",
+          "enum": [
+            "Prospect",
+            "Premier contact",
+            "Discussion en cours",
+            "Partenaire confirmé",
+            "Collaboration terminée"
+          ]
+        },
+        "conventionRef": { "type": "string", "maxLength": 120 },
+        "lastExchangeNote": { "type": "string", "maxLength": 600 },
+        "collaborationHistory": { "type": "string", "maxLength": 1000 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["organization", "domain", "contactName", "status"]
+    },
+    "FinancialEntry": {
+      "title": "FinancialEntry",
+      "description": "Confidential association receipt or expense.",
+      "type": "object",
+      "properties": {
+        "entryType": { "type": "string", "enum": ["Recette", "Dépense"] },
+        "category": {
+          "type": "string",
+          "enum": [
+            "Cotisation",
+            "Don",
+            "Contribution volontaire",
+            "Subvention",
+            "Frais opérationnels",
+            "Activité terrain",
+            "Communication",
+            "Aide logistique"
+          ]
+        },
+        "amountXof": { "type": "number" },
+        "date": { "type": "string", "maxLength": 20 },
+        "projectTitle": { "type": "string", "maxLength": 160 },
+        "description": { "type": "string", "maxLength": 400 },
+        "receiptRef": { "type": "string", "maxLength": 120 },
+        "recordedBy": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["entryType", "category", "amountXof", "date", "description", "recordedBy", "createdAt"]
+    },
+    "ObservatorySurvey": {
+      "title": "ObservatorySurvey",
+      "description": "Anonymous observatory questionnaire and campaign indicator.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "maxLength": 180 },
+        "thematic": { "type": "string", "maxLength": 120 },
+        "description": { "type": "string", "maxLength": 500 },
+        "status": { "type": "string", "enum": ["Active", "Clôturée"] },
+        "peopleSensitized": { "type": "number" },
+        "participantsCount": { "type": "number" },
+        "questions": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "thematic", "description", "status", "peopleSensitized", "participantsCount"]
+    },
+    "ObservatoryResponse": {
+      "title": "ObservatoryResponse",
+      "description": "Strictly non-identifying survey response for statistical analysis.",
+      "type": "object",
+      "properties": {
+        "surveyId": { "type": "string", "maxLength": 64 },
+        "thematic": { "type": "string", "maxLength": 120 },
+        "region": { "type": "string", "maxLength": 80 },
+        "ageGroup": { "type": "string", "maxLength": 40 },
+        "violenceCategory": { "type": "string", "maxLength": 100 },
+        "needType": { "type": "string", "maxLength": 100 },
+        "submittedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["surveyId", "thematic", "region", "violenceCategory", "needType", "submittedAt"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Immutable administrative and sensitive access log.",
+      "type": "object",
+      "properties": {
+        "actorUid": { "type": "string", "maxLength": 128 },
+        "actorEmail": { "type": "string", "maxLength": 160 },
+        "actorRole": { "type": "string", "maxLength": 64 },
+        "action": { "type": "string", "maxLength": 120 },
+        "targetCollection": { "type": "string", "maxLength": 80 },
+        "targetId": { "type": "string", "maxLength": 128 },
+        "summary": { "type": "string", "maxLength": 400 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["actorUid", "actorEmail", "actorRole", "action", "targetCollection", "summary", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{uid}": {
+      "schema": { "$ref": "#/entities/UserAccount" },
+      "description": "Authenticated user role and permission records."
+    },
+    "/resources/{resourceId}": {
+      "schema": { "$ref": "#/entities/ResourceArticle" },
+      "description": "Public awareness articles, guides, and campaigns."
+    },
+    "/directory_structures/{structureId}": {
+      "schema": { "$ref": "#/entities/DirectoryStructure" },
+      "description": "Verified support and partner structures in Senegal."
+    },
+    "/orientation_requests/{requestId}": {
+      "schema": { "$ref": "#/entities/OrientationRequest" },
+      "description": "Confidential support orientation requests."
+    },
+    "/mobilization_submissions/{submissionId}": {
+      "schema": { "$ref": "#/entities/MobilizationSubmission" },
+      "description": "Volunteer and partnership applications."
+    },
+    "/events/{eventId}": {
+      "schema": { "$ref": "#/entities/PublicEvent" },
+      "description": "Association events and campaigns calendar."
+    },
+    "/members/{memberId}": {
+      "schema": { "$ref": "#/entities/AssociationMember" },
+      "description": "Association members and volunteers."
+    },
+    "/poles/{poleId}": {
+      "schema": { "$ref": "#/entities/OperationalPole" },
+      "description": "The 6 operational poles."
+    },
+    "/projects/{projectId}": {
+      "schema": { "$ref": "#/entities/AssociationProject" },
+      "description": "Association activities and projects."
+    },
+    "/meetings/{meetingId}": {
+      "schema": { "$ref": "#/entities/MeetingRecord" },
+      "description": "Meetings, agendas, and official minutes."
+    },
+    "/partnerships/{partnerId}": {
+      "schema": { "$ref": "#/entities/PartnershipRecord" },
+      "description": "Institutional partnership pipeline."
+    },
+    "/financial_entries/{entryId}": {
+      "schema": { "$ref": "#/entities/FinancialEntry" },
+      "description": "Restricted financial ledger."
+    },
+    "/observatory_surveys/{surveyId}": {
+      "schema": { "$ref": "#/entities/ObservatorySurvey" },
+      "description": "Anonymous observatory questionnaires."
+    },
+    "/observatory_responses/{responseId}": {
+      "schema": { "$ref": "#/entities/ObservatoryResponse" },
+      "description": "Non-identifying statistical responses."
+    },
+    "/audit_logs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Immutable administrative and sensitive access log."
+    }
+  }
+}

@@ -1,0 +1,580 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global safety net: deny everything by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // Global Primitives & Role Helpers
+    // -------------------------------------------------------------------------
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+
+    function isBootstrappedSuperAdmin() {
+      return isSignedIn() && request.auth.token.email == 'hadykonare607@gmail.com';
+    }
+
+    function userExists() {
+      return isSignedIn() && exists(/databases/$(database)/documents/users/$(request.auth.uid));
+    }
+
+    function userData() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+    }
+
+    function isActiveUser() {
+      return userExists() && userData().active == true;
+    }
+
+    function hasRole(roles) {
+      return isActiveUser() && (userData().role in roles);
+    }
+
+    function isSuperAdmin() {
+      return isBootstrappedSuperAdmin() || hasRole(['super_admin']);
+    }
+
+    function isExecutiveAdmin() {
+      return isSuperAdmin() || hasRole(['presidente', 'vice_presidente', 'secretaire_generale']);
+    }
+
+    function isBackofficeStaff() {
+      return isSuperAdmin() || isActiveUser();
+    }
+
+    function isOrientationAuthorized() {
+      return isSuperAdmin()
+        || hasRole(['presidente', 'vice_presidente', 'secretaire_generale'])
+        || (isActiveUser()
+          && userData().role == 'responsable_pole'
+          && userData().poleId == 'pole-accompagnement'
+          && userData().canViewConfidential == true);
+    }
+
+    function isFinanceAuthorized() {
+      return isSuperAdmin() || hasRole(['presidente', 'tresoriere', 'tresoriere_adjointe']);
+    }
+
+    function isSecretaryOrExecutive() {
+      return isExecutiveAdmin() || hasRole(['secretaire_adjoint']);
+    }
+
+    function isPoleLeadOrExecutive() {
+      return isExecutiveAdmin() || hasRole(['responsable_pole', 'secretaire_adjoint']);
+    }
+
+    function isNonEmptyString(val, maxLen) {
+      return val is string && val.size() >= 1 && val.size() <= maxLen;
+    }
+
+    function isOptionalString(val, maxLen) {
+      return val is string && val.size() <= maxLen;
+    }
+
+    function isBoundedStringList(arr, maxLen) {
+      return arr is list && arr.size() <= maxLen && (arr.size() == 0 || (arr[0] is string && arr[0].size() <= 120));
+    }
+
+    // -------------------------------------------------------------------------
+    // 1. Users / RBAC Profiles (/users/{uid})
+    // -------------------------------------------------------------------------
+    function isValidUserAccount(data) {
+      return data.keys().hasAll(['uid', 'email', 'displayName', 'role', 'active', 'createdAt'])
+        && data.keys().hasOnly(['uid', 'email', 'displayName', 'role', 'poleId', 'canViewConfidential', 'active', 'lastLoginAt', 'createdAt'])
+        && isValidId(data.uid)
+        && isNonEmptyString(data.email, 160)
+        && isNonEmptyString(data.displayName, 120)
+        && (data.role in ['super_admin', 'presidente', 'vice_presidente', 'secretaire_generale', 'secretaire_adjoint', 'tresoriere', 'tresoriere_adjointe', 'responsable_pole', 'membre', 'benevole'])
+        && (!('poleId' in data) || isOptionalString(data.poleId, 64))
+        && (!('canViewConfidential' in data) || data.canViewConfidential is bool)
+        && data.active is bool
+        && data.createdAt is timestamp
+        && (!('lastLoginAt' in data) || data.lastLoginAt is timestamp);
+    }
+
+    match /users/{uid} {
+      allow get: if isValidId(uid) && (isExecutiveAdmin() || (isSignedIn() && request.auth.uid == uid));
+      allow list: if isExecutiveAdmin();
+      allow create: if isValidId(uid)
+        && isSignedIn()
+        && isValidUserAccount(incoming())
+        && incoming().createdAt == request.time
+        && (
+          isSuperAdmin()
+          || (isBootstrappedSuperAdmin() && incoming().uid == request.auth.uid && incoming().role == 'super_admin' && incoming().active == true)
+          || (incoming().uid == request.auth.uid && incoming().role == 'benevole' && incoming().active == false && (!('canViewConfidential' in incoming()) || incoming().canViewConfidential == false))
+        );
+      allow update: if isValidId(uid)
+        && isValidUserAccount(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && (
+          (isSuperAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'role', 'poleId', 'canViewConfidential', 'active', 'lastLoginAt']))
+          || (isSignedIn() && request.auth.uid == uid && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'lastLoginAt']) && incoming().lastLoginAt == request.time)
+        );
+      allow delete: if isValidId(uid) && isSuperAdmin() && uid != request.auth.uid;
+    }
+
+    // -------------------------------------------------------------------------
+    // 2. Public Resources & Awareness (/resources/{resourceId})
+    // -------------------------------------------------------------------------
+    function isValidResource(data) {
+      return data.keys().hasAll(['title', 'category', 'summary', 'content', 'author', 'publishedDate', 'status', 'language', 'createdAt'])
+        && data.keys().hasOnly(['title', 'category', 'summary', 'content', 'author', 'publishedDate', 'status', 'downloadLabel', 'language', 'createdAt', 'updatedAt'])
+        && isNonEmptyString(data.title, 180)
+        && (data.category in ['Article pédagogique', 'Guide pratique', 'Fiche d\'information', 'Droits fondamentaux', 'Campagne de prévention'])
+        && isNonEmptyString(data.summary, 400)
+        && isNonEmptyString(data.content, 8000)
+        && isNonEmptyString(data.author, 120)
+        && isNonEmptyString(data.publishedDate, 20)
+        && (data.status in ['publié', 'brouillon', 'archivé'])
+        && (!('downloadLabel' in data) || isOptionalString(data.downloadLabel, 120))
+        && (data.language in ['fr', 'wo', 'en'])
+        && data.createdAt is timestamp
+        && (!('updatedAt' in data) || data.updatedAt is timestamp);
+    }
+
+    match /resources/{resourceId} {
+      allow get: if isValidId(resourceId) && (existing().status == 'publié' || isBackofficeStaff());
+      allow list: if existing().status == 'publié' || isBackofficeStaff();
+      allow create: if isValidId(resourceId)
+        && isPoleLeadOrExecutive()
+        && isValidResource(incoming())
+        && incoming().createdAt == request.time;
+      allow update: if isValidId(resourceId)
+        && isPoleLeadOrExecutive()
+        && isValidResource(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'category', 'summary', 'content', 'author', 'publishedDate', 'status', 'downloadLabel', 'language', 'updatedAt'])
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(resourceId) && isExecutiveAdmin();
+    }
+
+    // -------------------------------------------------------------------------
+    // 3. Verified Support Directory (/directory_structures/{structureId})
+    // -------------------------------------------------------------------------
+    function isValidStructure(data) {
+      return data.keys().hasAll(['name', 'presentation', 'domain', 'type', 'city', 'phone', 'isEmergency', 'isOfficialPartner', 'validated', 'lastVerifiedAt'])
+        && data.keys().hasOnly(['name', 'presentation', 'domain', 'type', 'city', 'address', 'phone', 'email', 'accessConditions', 'isEmergency', 'isOfficialPartner', 'validated', 'lastVerifiedAt', 'updatedAt'])
+        && isNonEmptyString(data.name, 160)
+        && isNonEmptyString(data.presentation, 600)
+        && isNonEmptyString(data.domain, 120)
+        && (data.type in ['Service public', 'Association partenaire', 'Structure sociale', 'Organisation spécialisée', 'Structure d\'écoute', 'Professionnel qualifié'])
+        && isNonEmptyString(data.city, 80)
+        && (!('address' in data) || isOptionalString(data.address, 200))
+        && isNonEmptyString(data.phone, 60)
+        && (!('email' in data) || isOptionalString(data.email, 120))
+        && (!('accessConditions' in data) || isOptionalString(data.accessConditions, 250))
+        && data.isEmergency is bool
+        && data.isOfficialPartner is bool
+        && data.validated is bool
+        && isNonEmptyString(data.lastVerifiedAt, 20)
+        && (!('updatedAt' in data) || data.updatedAt is timestamp);
+    }
+
+    match /directory_structures/{structureId} {
+      allow get: if isValidId(structureId) && (existing().validated == true || isBackofficeStaff());
+      allow list: if existing().validated == true || isBackofficeStaff();
+      allow create: if isValidId(structureId) && isPoleLeadOrExecutive() && isValidStructure(incoming());
+      allow update: if isValidId(structureId)
+        && isPoleLeadOrExecutive()
+        && isValidStructure(incoming())
+        && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'presentation', 'domain', 'type', 'city', 'address', 'phone', 'email', 'accessConditions', 'isEmergency', 'isOfficialPartner', 'validated', 'lastVerifiedAt', 'updatedAt'])
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(structureId) && isExecutiveAdmin();
+    }
+
+    // -------------------------------------------------------------------------
+    // 4. Confidential Orientation Requests (/orientation_requests/{requestId})
+    // -------------------------------------------------------------------------
+    function isValidOrientationRequest(data) {
+      return data.keys().hasAll(['referenceCode', 'contactChannel', 'aidType', 'contactPreference', 'consentAccepted', 'status', 'createdAt'])
+        && data.keys().hasOnly(['referenceCode', 'pseudonym', 'contactChannel', 'contactValue', 'aidType', 'contactPreference', 'shortNote', 'consentAccepted', 'status', 'proposedOrientation', 'assignedToName', 'createdAt', 'updatedAt'])
+        && data.referenceCode is string && data.referenceCode.size() >= 8 && data.referenceCode.size() <= 24 && data.referenceCode.matches('^RN-[0-9]{4}-[A-Z0-9]{4,6}$')
+        && (!('pseudonym' in data) || isOptionalString(data.pseudonym, 80))
+        && (data.contactChannel in ['Téléphone', 'WhatsApp', 'Email', 'Point relais', 'Sans contact direct'])
+        && (!('contactValue' in data) || isOptionalString(data.contactValue, 120))
+        && (data.aidType in ['Écoute et soutien moral', 'Orientation sociale', 'Information sur les droits', 'Protection et mise à l\'abri', 'Accompagnement médical', 'Autre besoin'])
+        && (data.contactPreference in ['Matin (9h-12h)', 'Après-midi (14h-18h)', 'Message écrit uniquement', 'Indifférent'])
+        && (!('shortNote' in data) || isOptionalString(data.shortNote, 500))
+        && data.consentAccepted == true
+        && (data.status in ['Nouvelle demande', 'En cours d\'examen', 'Contact à effectuer', 'Orientation proposée', 'Suivi administratif', 'Clôturée'])
+        && (!('proposedOrientation' in data) || isOptionalString(data.proposedOrientation, 400))
+        && (!('assignedToName' in data) || isOptionalString(data.assignedToName, 100))
+        && data.createdAt is timestamp
+        && (!('updatedAt' in data) || data.updatedAt is timestamp);
+    }
+
+    match /orientation_requests/{requestId} {
+      // Strictly confidential: NEVER readable by public, volunteers, members, treasurers, or default pole leads
+      allow get: if isValidId(requestId) && isOrientationAuthorized();
+      allow list: if isOrientationAuthorized();
+      // Public anonymous submission allowed ONLY in initial safe state
+      allow create: if isValidId(requestId)
+        && isValidOrientationRequest(incoming())
+        && incoming().status == 'Nouvelle demande'
+        && (!('proposedOrientation' in incoming()) || incoming().proposedOrientation == '')
+        && (!('assignedToName' in incoming()) || incoming().assignedToName == '')
+        && incoming().createdAt == request.time;
+      // Terminal state lock except for superAdmin override
+      allow update: if isValidId(requestId)
+        && isOrientationAuthorized()
+        && isValidOrientationRequest(incoming())
+        && incoming().referenceCode == existing().referenceCode
+        && incoming().createdAt == existing().createdAt
+        && (existing().status != 'Clôturée' || isSuperAdmin())
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'proposedOrientation', 'assignedToName', 'updatedAt'])
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(requestId) && isSuperAdmin();
+    }
+
+    // -------------------------------------------------------------------------
+    // 5. Mobilization Submissions (/mobilization_submissions/{submissionId})
+    // -------------------------------------------------------------------------
+    function isValidMobilization(data) {
+      return data.keys().hasAll(['submissionType', 'fullNameOrOrg', 'email', 'skillsOrDomain', 'availabilityOrProposal', 'status', 'consentAccepted', 'createdAt'])
+        && data.keys().hasOnly(['submissionType', 'fullNameOrOrg', 'email', 'phone', 'skillsOrDomain', 'availabilityOrProposal', 'poleInterest', 'status', 'consentAccepted', 'createdAt'])
+        && (data.submissionType in ['benevole', 'partenaire'])
+        && isNonEmptyString(data.fullNameOrOrg, 140)
+        && isNonEmptyString(data.email, 140)
+        && (!('phone' in data) || isOptionalString(data.phone, 40))
+        && isNonEmptyString(data.skillsOrDomain, 300)
+        && isNonEmptyString(data.availabilityOrProposal, 600)
+        && (!('poleInterest' in data) || isOptionalString(data.poleInterest, 100))
+        && (data.status in ['Nouveau', 'En examen', 'Validé', 'Archivé'])
+        && data.consentAccepted == true
+        && data.createdAt is timestamp;
+    }
+
+    match /mobilization_submissions/{submissionId} {
+      allow get: if isValidId(submissionId) && isPoleLeadOrExecutive();
+      allow list: if isPoleLeadOrExecutive();
+      allow create: if isValidId(submissionId)
+        && isValidMobilization(incoming())
+        && incoming().status == 'Nouveau'
+        && incoming().createdAt == request.time;
+      allow update: if isValidId(submissionId)
+        && isExecutiveAdmin()
+        && isValidMobilization(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status']);
+      allow delete: if isValidId(submissionId) && isSuperAdmin();
+    }
+
+    // -------------------------------------------------------------------------
+    // 6. Public Events Calendar (/events/{eventId})
+    // -------------------------------------------------------------------------
+    function isValidEvent(data) {
+      return data.keys().hasAll(['title', 'description', 'eventType', 'date', 'time', 'location', 'isPublic', 'createdAt'])
+        && data.keys().hasOnly(['title', 'description', 'eventType', 'date', 'time', 'location', 'poleId', 'isPublic', 'participantsCount', 'createdAt'])
+        && isNonEmptyString(data.title, 160)
+        && isNonEmptyString(data.description, 600)
+        && (data.eventType in ['Campagne', 'Conférence', 'Atelier', 'Rencontre communautaire'])
+        && isNonEmptyString(data.date, 20)
+        && isNonEmptyString(data.time, 20)
+        && isNonEmptyString(data.location, 140)
+        && (!('poleId' in data) || isOptionalString(data.poleId, 64))
+        && data.isPublic is bool
+        && (!('participantsCount' in data) || (data.participantsCount is number && data.participantsCount >= 0 && data.participantsCount <= 100000))
+        && data.createdAt is timestamp;
+    }
+
+    match /events/{eventId} {
+      allow get: if isValidId(eventId) && (existing().isPublic == true || isBackofficeStaff());
+      allow list: if existing().isPublic == true || isBackofficeStaff();
+      allow create: if isValidId(eventId) && isPoleLeadOrExecutive() && isValidEvent(incoming()) && incoming().createdAt == request.time;
+      allow update: if isValidId(eventId)
+        && isPoleLeadOrExecutive()
+        && isValidEvent(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'description', 'eventType', 'date', 'time', 'location', 'poleId', 'isPublic', 'participantsCount']);
+      allow delete: if isValidId(eventId) && isExecutiveAdmin();
+    }
+
+    // -------------------------------------------------------------------------
+    // 7. Members & Volunteers (/members/{memberId})
+    // -------------------------------------------------------------------------
+    function isValidMember(data) {
+      return data.keys().hasAll(['fullName', 'email', 'category', 'poleId', 'status', 'membershipPaid', 'joinedAt'])
+        && data.keys().hasOnly(['fullName', 'email', 'phone', 'category', 'roleTitle', 'poleId', 'skills', 'status', 'membershipPaid', 'joinedAt', 'historyNote', 'updatedAt'])
+        && isNonEmptyString(data.fullName, 120)
+        && isNonEmptyString(data.email, 140)
+        && (!('phone' in data) || isOptionalString(data.phone, 40))
+        && (data.category in ['Membre fondateur', 'Membre actif', 'Membre sympathisant', 'Membre d\'honneur', 'Bénévole'])
+        && (!('roleTitle' in data) || isOptionalString(data.roleTitle, 100))
+        && isNonEmptyString(data.poleId, 64)
+        && (!('skills' in data) || isBoundedStringList(data.skills, 10))
+        && (data.status in ['Actif', 'En attente', 'Suspendu'])
+        && data.membershipPaid is bool
+        && isNonEmptyString(data.joinedAt, 20)
+        && (!('historyNote' in data) || isOptionalString(data.historyNote, 500))
+        && (!('updatedAt' in data) || data.updatedAt is timestamp);
+    }
+
+    match /members/{memberId} {
+      allow get: if isValidId(memberId) && isBackofficeStaff();
+      allow list: if isBackofficeStaff();
+      allow create: if isValidId(memberId) && isExecutiveAdmin() && isValidMember(incoming());
+      allow update: if isValidId(memberId)
+        && isExecutiveAdmin()
+        && isValidMember(incoming())
+        && incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'email', 'phone', 'category', 'roleTitle', 'poleId', 'skills', 'status', 'membershipPaid', 'historyNote', 'updatedAt'])
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(memberId) && isExecutiveAdmin();
+    }
+
+    // -------------------------------------------------------------------------
+    // 8. Operational Poles (/poles/{poleId})
+    // -------------------------------------------------------------------------
+    function isValidPole(data) {
+      return data.keys().hasAll(['code', 'name', 'description', 'leadName'])
+        && data.keys().hasOnly(['code', 'name', 'description', 'leadName', 'missions', 'objectives', 'programSummary', 'achievementsLog', 'updatedAt'])
+        && isNonEmptyString(data.code, 64)
+        && isNonEmptyString(data.name, 140)
+        && isNonEmptyString(data.description, 500)
+        && isNonEmptyString(data.leadName, 120)
+        && (!('missions' in data) || isBoundedStringList(data.missions, 8))
+        && (!('objectives' in data) || isBoundedStringList(data.objectives, 8))
+        && (!('programSummary' in data) || isOptionalString(data.programSummary, 800))
+        && (!('achievementsLog' in data) || isOptionalString(data.achievementsLog, 800))
+        && (!('updatedAt' in data) || data.updatedAt is timestamp);
+    }
+
+    match /poles/{poleId} {
+      allow get: if isValidId(poleId) && isBackofficeStaff();
+      allow list: if isBackofficeStaff();
+      allow create: if isValidId(poleId) && isExecutiveAdmin() && isValidPole(incoming());
+      allow update: if isValidId(poleId)
+        && isValidPole(incoming())
+        && (
+          isExecutiveAdmin()
+          || (isActiveUser() && userData().role == 'responsable_pole' && userData().poleId == poleId && incoming().diff(existing()).affectedKeys().hasOnly(['programSummary', 'achievementsLog', 'updatedAt']))
+        )
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(poleId) && isSuperAdmin();
+    }
+
+    // -------------------------------------------------------------------------
+    // 9. Projects & Activities (/projects/{projectId})
+    // -------------------------------------------------------------------------
+    function isValidProject(data) {
+      return data.keys().hasAll(['title', 'objectives', 'poleId', 'leadName', 'startDate', 'dueDate', 'status', 'progress'])
+        && data.keys().hasOnly(['title', 'objectives', 'poleId', 'leadName', 'assignedMembersCount', 'startDate', 'dueDate', 'status', 'progress', 'resourcesNeeded', 'reportSummary', 'evaluationResult', 'updatedAt'])
+        && isNonEmptyString(data.title, 160)
+        && isNonEmptyString(data.objectives, 600)
+        && isNonEmptyString(data.poleId, 64)
+        && isNonEmptyString(data.leadName, 120)
+        && (!('assignedMembersCount' in data) || (data.assignedMembersCount is number && data.assignedMembersCount >= 0 && data.assignedMembersCount <= 500))
+        && isNonEmptyString(data.startDate, 20)
+        && isNonEmptyString(data.dueDate, 20)
+        && (data.status in ['À préparer', 'Planifié', 'En cours', 'Suspendu', 'Terminé', 'Archivé'])
+        && data.progress is number && data.progress >= 0 && data.progress <= 100
+        && (!('resourcesNeeded' in data) || isOptionalString(data.resourcesNeeded, 400))
+        && (!('reportSummary' in data) || isOptionalString(data.reportSummary, 800))
+        && (!('evaluationResult' in data) || isOptionalString(data.evaluationResult, 500))
+        && (!('updatedAt' in data) || data.updatedAt is timestamp);
+    }
+
+    match /projects/{projectId} {
+      allow get: if isValidId(projectId) && isBackofficeStaff();
+      allow list: if isBackofficeStaff();
+      allow create: if isValidId(projectId) && isPoleLeadOrExecutive() && isValidProject(incoming());
+      allow update: if isValidId(projectId)
+        && isPoleLeadOrExecutive()
+        && isValidProject(incoming())
+        && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'objectives', 'poleId', 'leadName', 'assignedMembersCount', 'startDate', 'dueDate', 'status', 'progress', 'resourcesNeeded', 'reportSummary', 'evaluationResult', 'updatedAt'])
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(projectId) && isExecutiveAdmin();
+    }
+
+    // -------------------------------------------------------------------------
+    // 10. Meetings & Official Minutes (/meetings/{meetingId})
+    // -------------------------------------------------------------------------
+    function isValidMeeting(data) {
+      return data.keys().hasAll(['title', 'meetingType', 'date', 'time', 'location', 'agenda', 'status'])
+        && data.keys().hasOnly(['title', 'meetingType', 'date', 'time', 'location', 'agenda', 'participants', 'minutesPV', 'decisions', 'actionItems', 'status', 'updatedAt'])
+        && isNonEmptyString(data.title, 160)
+        && (data.meetingType in ['Bureau exécutif', 'Assemblée générale', 'Réunion de pôle', 'Comité de suivi'])
+        && isNonEmptyString(data.date, 20)
+        && isNonEmptyString(data.time, 20)
+        && isNonEmptyString(data.location, 140)
+        && isNonEmptyString(data.agenda, 1000)
+        && (!('participants' in data) || isBoundedStringList(data.participants, 25))
+        && (!('minutesPV' in data) || isOptionalString(data.minutesPV, 3000))
+        && (!('decisions' in data) || isOptionalString(data.decisions, 1000))
+        && (!('actionItems' in data) || isOptionalString(data.actionItems, 1000))
+        && (data.status in ['Programmée', 'Tenue', 'Archivée'])
+        && (!('updatedAt' in data) || data.updatedAt is timestamp);
+    }
+
+    match /meetings/{meetingId} {
+      allow get: if isValidId(meetingId) && isBackofficeStaff();
+      allow list: if isBackofficeStaff();
+      allow create: if isValidId(meetingId) && isSecretaryOrExecutive() && isValidMeeting(incoming());
+      allow update: if isValidId(meetingId)
+        && isSecretaryOrExecutive()
+        && isValidMeeting(incoming())
+        && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'meetingType', 'date', 'time', 'location', 'agenda', 'participants', 'minutesPV', 'decisions', 'actionItems', 'status', 'updatedAt'])
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(meetingId) && isSecretaryOrExecutive();
+    }
+
+    // -------------------------------------------------------------------------
+    // 11. Partnerships (/partnerships/{partnerId})
+    // -------------------------------------------------------------------------
+    function isValidPartnership(data) {
+      return data.keys().hasAll(['organization', 'domain', 'contactName', 'status'])
+        && data.keys().hasOnly(['organization', 'domain', 'contactName', 'contactEmail', 'contactPhone', 'status', 'conventionRef', 'lastExchangeNote', 'collaborationHistory', 'updatedAt'])
+        && isNonEmptyString(data.organization, 160)
+        && isNonEmptyString(data.domain, 140)
+        && isNonEmptyString(data.contactName, 120)
+        && (!('contactEmail' in data) || isOptionalString(data.contactEmail, 140))
+        && (!('contactPhone' in data) || isOptionalString(data.contactPhone, 40))
+        && (data.status in ['Prospect', 'Premier contact', 'Discussion en cours', 'Partenaire confirmé', 'Collaboration terminée'])
+        && (!('conventionRef' in data) || isOptionalString(data.conventionRef, 120))
+        && (!('lastExchangeNote' in data) || isOptionalString(data.lastExchangeNote, 600))
+        && (!('collaborationHistory' in data) || isOptionalString(data.collaborationHistory, 1000))
+        && (!('updatedAt' in data) || data.updatedAt is timestamp);
+    }
+
+    match /partnerships/{partnerId} {
+      allow get: if isValidId(partnerId) && isBackofficeStaff();
+      allow list: if isBackofficeStaff();
+      allow create: if isValidId(partnerId) && isPoleLeadOrExecutive() && isValidPartnership(incoming());
+      allow update: if isValidId(partnerId)
+        && isPoleLeadOrExecutive()
+        && isValidPartnership(incoming())
+        && incoming().diff(existing()).affectedKeys().hasOnly(['organization', 'domain', 'contactName', 'contactEmail', 'contactPhone', 'status', 'conventionRef', 'lastExchangeNote', 'collaborationHistory', 'updatedAt'])
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(partnerId) && isExecutiveAdmin();
+    }
+
+    // -------------------------------------------------------------------------
+    // 12. Financial Ledger (/financial_entries/{entryId})
+    // -------------------------------------------------------------------------
+    function isValidFinancialEntry(data) {
+      return data.keys().hasAll(['entryType', 'category', 'amountXof', 'date', 'description', 'recordedBy', 'createdAt'])
+        && data.keys().hasOnly(['entryType', 'category', 'amountXof', 'date', 'projectTitle', 'description', 'receiptRef', 'recordedBy', 'createdAt'])
+        && (data.entryType in ['Recette', 'Dépense'])
+        && (data.category in ['Cotisation', 'Don', 'Contribution volontaire', 'Subvention', 'Frais opérationnels', 'Activité terrain', 'Communication', 'Aide logistique'])
+        && data.amountXof is number && data.amountXof > 0 && data.amountXof <= 1000000000
+        && isNonEmptyString(data.date, 20)
+        && (!('projectTitle' in data) || isOptionalString(data.projectTitle, 160))
+        && isNonEmptyString(data.description, 400)
+        && (!('receiptRef' in data) || isOptionalString(data.receiptRef, 120))
+        && isNonEmptyString(data.recordedBy, 120)
+        && data.createdAt is timestamp;
+    }
+
+    match /financial_entries/{entryId} {
+      // Strictly restricted to Trésorière, Trésorière adjointe, Présidente, Super Admin
+      allow get: if isValidId(entryId) && isFinanceAuthorized();
+      allow list: if isFinanceAuthorized();
+      allow create: if isValidId(entryId)
+        && isFinanceAuthorized()
+        && isValidFinancialEntry(incoming())
+        && incoming().createdAt == request.time;
+      allow update: if isValidId(entryId)
+        && isFinanceAuthorized()
+        && isValidFinancialEntry(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['entryType', 'category', 'amountXof', 'date', 'projectTitle', 'description', 'receiptRef']);
+      allow delete: if isValidId(entryId) && isSuperAdmin();
+    }
+
+    // -------------------------------------------------------------------------
+    // 13. Observatory Surveys & Anonymous Responses
+    // -------------------------------------------------------------------------
+    function isValidSurvey(data) {
+      return data.keys().hasAll(['title', 'thematic', 'description', 'status', 'peopleSensitized', 'participantsCount'])
+        && data.keys().hasOnly(['title', 'thematic', 'description', 'status', 'peopleSensitized', 'participantsCount', 'questions', 'createdAt'])
+        && isNonEmptyString(data.title, 180)
+        && isNonEmptyString(data.thematic, 120)
+        && isNonEmptyString(data.description, 500)
+        && (data.status in ['Active', 'Clôturée'])
+        && data.peopleSensitized is number && data.peopleSensitized >= 0 && data.peopleSensitized <= 10000000
+        && data.participantsCount is number && data.participantsCount >= 0 && data.participantsCount <= 10000000
+        && (!('questions' in data) || isBoundedStringList(data.questions, 10))
+        && (!('createdAt' in data) || data.createdAt is timestamp);
+    }
+
+    match /observatory_surveys/{surveyId} {
+      allow get: if isValidId(surveyId) && (existing().status == 'Active' || isBackofficeStaff());
+      allow list: if existing().status == 'Active' || isBackofficeStaff();
+      allow create: if isValidId(surveyId) && isPoleLeadOrExecutive() && isValidSurvey(incoming());
+      allow update: if isValidId(surveyId)
+        && isPoleLeadOrExecutive()
+        && isValidSurvey(incoming())
+        && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'thematic', 'description', 'status', 'peopleSensitized', 'participantsCount', 'questions']);
+      allow delete: if isValidId(surveyId) && isExecutiveAdmin();
+    }
+
+    function isValidObservatoryResponse(data) {
+      return data.keys().hasAll(['surveyId', 'thematic', 'region', 'violenceCategory', 'needType', 'submittedAt'])
+        && data.keys().hasOnly(['surveyId', 'thematic', 'region', 'ageGroup', 'violenceCategory', 'needType', 'submittedAt'])
+        && isValidId(data.surveyId)
+        && isNonEmptyString(data.thematic, 120)
+        && isNonEmptyString(data.region, 80)
+        && (!('ageGroup' in data) || isOptionalString(data.ageGroup, 40))
+        && isNonEmptyString(data.violenceCategory, 100)
+        && isNonEmptyString(data.needType, 100)
+        && data.submittedAt is timestamp;
+    }
+
+    match /observatory_responses/{responseId} {
+      allow get: if isValidId(responseId) && isBackofficeStaff();
+      allow list: if isBackofficeStaff();
+      allow create: if isValidId(responseId)
+        && isValidObservatoryResponse(incoming())
+        && (
+          incoming().surveyId == 'surv-besoins-2026'
+          || exists(/databases/$(database)/documents/observatory_surveys/$(incoming().surveyId))
+        )
+        && incoming().submittedAt == request.time;
+      allow update, delete: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // 14. Immutable Audit Logs (/audit_logs/{logId})
+    // -------------------------------------------------------------------------
+    function isValidAuditLog(data) {
+      return data.keys().hasAll(['actorUid', 'actorEmail', 'actorRole', 'action', 'targetCollection', 'summary', 'createdAt'])
+        && data.keys().hasOnly(['actorUid', 'actorEmail', 'actorRole', 'action', 'targetCollection', 'targetId', 'summary', 'createdAt'])
+        && isValidId(data.actorUid)
+        && isNonEmptyString(data.actorEmail, 160)
+        && isNonEmptyString(data.actorRole, 64)
+        && isNonEmptyString(data.action, 120)
+        && isNonEmptyString(data.targetCollection, 80)
+        && (!('targetId' in data) || isOptionalString(data.targetId, 128))
+        && isNonEmptyString(data.summary, 400)
+        && data.createdAt is timestamp;
+    }
+
+    match /audit_logs/{logId} {
+      allow get: if isValidId(logId) && isExecutiveAdmin();
+      allow list: if isExecutiveAdmin();
+      allow create: if isValidId(logId)
+        && isBackofficeStaff()
+        && isValidAuditLog(incoming())
+        && incoming().actorUid == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update, delete: if false;
+    }
+  }
+}
